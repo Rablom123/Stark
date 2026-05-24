@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="sv" class="h-full">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>STARK – Minimalistisk Progressive Overload</title>
+  
+  <!-- Inter Font from Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          scale: {
+            '98': '0.98',
+          }
+        }
+      }
+    }
+  </script>
+  
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  
+  <!-- Custom Premium Styles & Overrides -->
+  <style>
+    /* Custom scrollbar to look sleek in dark mode */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #09090b; /* zinc-950 */
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #27272a; /* zinc-800 */
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3f3f46; /* zinc-700 */
+    }
+
+    /* Hide number input spinners for cleaner input look */
+    input[type=number]::-webkit-inner-spin-button, 
+    input[type=number]::-webkit-outer-spin-button { 
+      -webkit-appearance: none; 
+      margin: 0; 
+    }
+    input[type=number] {
+      -moz-appearance: textfield;
+    }
+
+    /* Smooth focus ring for input targets */
+    .focus-ring:focus {
+      outline: none;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.4); /* emerald-500 with opacity */
+    }
+  </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 font-sans min-h-screen flex flex-col items-center justify-start antialiased selection:bg-emerald-500/30">
+
+  <!-- Main Mobile-First Wrapper Container -->
+  <div id="app-container" class="w-full max-w-md min-h-screen bg-zinc-900 shadow-2xl flex flex-col relative border-x border-zinc-800/80">
+    <!-- UI gets rendered here dynamically -->
+  </div>
+
+  <script>
+    // --- Application State ---
+    const DEFAULT_CATEGORIES = ["Ben", "Rygg", "Bröst", "Axlar", "Armar", "Mage"];
+    const DEFAULT_EXERCISES = [
+      { id: "def-1", namn: "Knäböj", kategori: "Ben" },
+      { id: "def-2", namn: "Marklyft", kategori: "Rygg" },
+      { id: "def-3", namn: "Bänkpress", kategori: "Bröst" },
+      { id: "def-4", namn: "Militärpress", kategori: "Axlar" },
+      { id: "def-5", namn: "Bicepcurls", kategori: "Armar" },
+      { id: "def-6", namn: "Plankan", kategori: "Mage" }
+    ];
+
+    const state = {
+      categories: [],
+      exercises: [],
+      logs: [],
+      
+      // UI State
+      currentView: 'home', // 'home' | 'exercise-details'
+      selectedExerciseId: null,
+      searchQuery: '',
+      expandedCategories: {}, // Map of categoryName -> boolean
+      activeModal: null, // null | 'create-exercise' | 'manage-categories' | 'settings'
+      
+      // Temp edit state for categories
+      editingCategoryIndex: null,
+      editingCategoryValue: ''
+    };
+
+    // --- LocalStorage Sync ---
+    function loadState() {
+      try {
+        const storedCats = localStorage.getItem('stark_categories');
+        const storedExs = localStorage.getItem('stark_exercises');
+        const storedLogs = localStorage.getItem('stark_logs');
+        const storedExp = localStorage.getItem('stark_expanded_categories');
+
+        state.categories = storedCats ? JSON.parse(storedCats) : [...DEFAULT_CATEGORIES];
+        state.exercises = storedExs ? JSON.parse(storedExs) : [...DEFAULT_EXERCISES];
+        state.logs = storedLogs ? JSON.parse(storedLogs) : [];
+        
+        // Auto-expand all default categories on first load
+        if (storedExp) {
+          state.expandedCategories = JSON.parse(storedExp);
+        } else {
+          state.categories.forEach(cat => {
+            state.expandedCategories[cat] = true;
+          });
+        }
+      } catch (e) {
+        console.error("Kunde inte läsa från LocalStorage, använder standardvärden.", e);
+        state.categories = [...DEFAULT_CATEGORIES];
+        state.exercises = [...DEFAULT_EXERCISES];
+        state.logs = [];
+        state.categories.forEach(cat => {
+          state.expandedCategories[cat] = true;
+        });
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem('stark_categories', JSON.stringify(state.categories));
+        localStorage.setItem('stark_exercises', JSON.stringify(state.exercises));
+        localStorage.setItem('stark_logs', JSON.stringify(state.logs));
+        localStorage.setItem('stark_expanded_categories', JSON.stringify(state.expandedCategories));
+      } catch (e) {
+        console.error("Kunde inte spara till LocalStorage.", e);
+      }
+    }
+
+    // --- State Mutations & Logic ---
+    function addExercise(namn, kategori) {
+      if (!namn.trim()) return;
+      const newEx = {
+        id: 'ex-' + Date.now() + '-' + Math.random().toString(36).substr(2, 9),
+        namn: namn.trim(),
+        kategori: kategori
+      };
+      state.exercises.push(newEx);
+      // Auto-expand category where the exercise was added
+      state.expandedCategories[kategori] = true;
+      saveState();
+      render();
+    }
+
+    function addCategory(name) {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      if (state.categories.includes(trimmed)) {
+        alert("Denna kategori finns redan.");
+        return;
+      }
+      state.categories.push(trimmed);
+      state.expandedCategories[trimmed] = true;
+      saveState();
+      render();
+    }
+
+    function deleteCategory(catName) {
+      // Find exercises affected
+      const affectedExercises = state.exercises.filter(ex => ex.kategori === catName);
+      
+      if (affectedExercises.length > 0) {
+        const confirmMsg = `Kategorin "${catName}" innehåller ${affectedExercises.length} övning(ar).\nDe kommer att flyttas till fallbacks-kategorin "Okategoriserad". Vill du fortsätta?`;
+        if (!confirm(confirmMsg)) return;
+
+        // Ensure "Okategoriserad" fallback exists
+        if (!state.categories.includes("Okategoriserad")) {
+          state.categories.push("Okategoriserad");
+          state.expandedCategories["Okategoriserad"] = true;
+        }
+
+        // Reassign affected exercises
+        state.exercises = state.exercises.map(ex => {
+          if (ex.kategori === catName) {
+            return { ...ex, kategori: "Okategoriserad" };
+          }
+          return ex;
+        });
+      } else {
+        if (!confirm(`Är du säker på att du vill ta bort kategorin "${catName}"?`)) return;
+      }
+
+      // Remove from categories list
+      state.categories = state.categories.filter(c => c !== catName);
+      delete state.expandedCategories[catName];
+      
+      saveState();
+      render();
+    }
+
+    function renameCategory(oldName, newName) {
+      const trimmedNew = newName.trim();
+      if (!trimmedNew || oldName === trimmedNew) return;
+      
+      if (state.categories.includes(trimmedNew)) {
+        alert("Det finns redan en kategori med detta namn.");
+        return;
+      }
+
+      // Update categories array
+      state.categories = state.categories.map(c => c === oldName ? trimmedNew : c);
+
+      // Reassign exercises
+      state.exercises = state.exercises.map(ex => {
+        if (ex.kategori === oldName) {
+          return { ...ex, kategori: trimmedNew };
+        }
+        return ex;
+      });
+
+      // Update expanded mapping
+      state.expandedCategories[trimmedNew] = state.expandedCategories[oldName];
+      delete state.expandedCategories[oldName];
+
+      saveState();
+      render();
+    }
+
+    function logSet(exerciseId, weight, reps) {
+      if (weight === "" || reps === "" || isNaN(weight) || isNaN(reps) || weight < 0 || reps < 0) {
+        alert("Ange giltiga värden för vikt och reps.");
+        return;
+      }
+      
+      const newLog = {
+        id: 'log-' + Date.now() + '-' + Math.random().toString(36).substr(2, 9),
+        ovningId: exerciseId,
+        vikt: parseFloat(weight),
+        reps: parseInt(reps, 10),
+        timestamp: new Date().toISOString()
+      };
+
+      state.logs.unshift(newLog); // Prepend to show newest first
+      saveState();
+      render();
+    }
+
+    function deleteLog(logId) {
+      if (!confirm("Är du säker på att du vill radera denna logg?")) return;
+      state.logs = state.logs.filter(l => l.id !== logId);
+      saveState();
+      render();
+    }
+
+    // --- Helper Formatting Functions ---
+    function formatSwedishDate(timestampStr) {
+      const date = new Date(timestampStr);
+      const now = new Date();
+      
+      // Checking if today
+      if (date.toDateString() === now.toDateString()) {
+        const hh = String(date.getHours()).padStart(2, '0');
+        const mm = String(date.getMinutes()).padStart(2, '0');
+        return `Idag kl ${hh}:${mm}`;
+      }
+      
+      const day = date.getDate();
+      const months = [
+        "januari", "februari", "mars", "april", "maj", "juni",
+        "juli", "augusti", "september", "oktober", "november", "december"
+      ];
+      const month = months[date.getMonth()];
+      
+      // If it's a different year
+      if (date.getFullYear() !== now.getFullYear()) {
+        return `${day} ${month.substring(0, 3)} ${date.getFullYear()}`;
+      }
+      return `${day} ${month.substring(0, 3)}`; // e.g. "24 maj"
+    }
+
+    // --- Import / Export Handlers ---
+    function exportData() {
+      const dataToExport = {
+        categories: state.categories,
+        exercises: state.exercises,
+        logs: state.logs
+      };
+      
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(dataToExport, null, 2));
+      const downloadAnchor = document.createElement('a');
+      const dateStr = new Date().toISOString().slice(0, 10);
+      downloadAnchor.setAttribute("href", dataStr);
+      downloadAnchor.setAttribute("download", `stark_sakerhetskopia_${dateStr}.json`);
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+    }
+
+    function importData(fileEvent) {
+      const fileReader = new FileReader();
+      const file = fileEvent.target.files[0];
+      
+      if (!file) return;
+      
+      fileReader.onload = function(e) {
+        try {
+          const imported = JSON.parse(e.target.result);
+          
+          // Basic JSON validation structure check
+          if (!imported || !Array.isArray(imported.categories) || !Array.isArray(imported.exercises) || !Array.isArray(imported.logs)) {
+            alert("Felaktigt format: Filen måste innehålla kategorier, övningar och loggar.");
+            return;
+          }
+
+          if (confirm("Är du säker? Detta kommer att skriva över all din nuvarande träningsdata.")) {
+            state.categories = imported.categories;
+            state.exercises = imported.exercises;
+            state.logs = imported.logs;
+            
+            // Clear current expanded states and expand imported categories
+            state.expandedCategories = {};
+            state.categories.forEach(cat => {
+              state.expandedCategories[cat] = true;
+            });
+            
+            saveState();
+            state.activeModal = null;
+            render();
+            alert("Data har importerats framgångsrikt!");
+          }
+        } catch (err) {
+          alert("Kunde inte tolka JSON-filen. Säkerställ att filen är en giltig säkerhetskopia.");
+          console.error(err);
+        }
+      };
+      
+      fileReader.readAsText(file);
+    }
+
+    // --- UI Render Pipeline ---
+    function render() {
+      const container = document.getElementById('app-container');
+      container.innerHTML = ''; // Clear container
+
+      // 1. STICKY TOP BAR & SEARCH
+      const header = document.createElement('header');
+      header.className = "sticky top-0 z-40 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 p-4 pb-3 flex flex-col gap-3";
+      
+      // Top row
+      const titleRow = document.createElement('div');
+      titleRow.className = "flex items-center justify-between";
+      
+      const title = document.createElement('h1');
+      title.className = "flex items-center gap-2 select-none";
+      title.innerHTML = `
+        <span class="inline-flex items-center justify-center bg-emerald-500 text-zinc-950 p-1.5 rounded-lg font-black text-xl shadow-lg shadow-emerald-500/20">
+          <i data-lucide="dumbbell" class="w-5 h-5 stroke-[3px]"></i>
+        </span>
+        <span class="bg-gradient-to-r from-zinc-100 via-zinc-200 to-zinc-400 bg-clip-text text-transparent font-extrabold text-2xl tracking-wider font-sans">STARK</span>
+      `;
+      titleRow.appendChild(title);
+
+      // Simple Swedish Subtitle / Tracker tag
+      const trackerTag = document.createElement('span');
+      trackerTag.className = "text-xs font-semibold px-2.5 py-1 bg-zinc-800/50 text-zinc-400 border border-zinc-700/30 rounded-full";
+      const totalLogs = state.logs.length;
+      trackerTag.textContent = `${totalLogs} set loggade`;
+      titleRow.appendChild(trackerTag);
+
+      header.appendChild(titleRow);
+
+      // Search Bar Row
+      const searchRow = document.createElement('div');
+      searchRow.className = "relative flex items-center";
+      
+      const searchInput = document.createElement('input');
+      searchInput.type = "text";
+      searchInput.placeholder = "Sök efter övning...";
+      searchInput.className = "w-full bg-zinc-900 border border-zinc-800 text-zinc-200 pl-10 pr-10 py-3 rounded-xl text-sm focus-ring transition-all placeholder:text-zinc-500 min-h-[48px]";
+      searchInput.value = state.searchQuery;
+      searchInput.addEventListener('input', (e) => {
+        state.searchQuery = e.target.value;
+        render();
+      });
+      searchRow.appendChild(searchInput);
+
+      // Search glass icon
+      const searchIcon = document.createElement('i');
+      searchIcon.setAttribute('data-lucide', 'search');
+      searchIcon.className = "absolute left-3.5 w-4 h-4 text-zinc-500 pointer-events-none";
+      searchRow.appendChild(searchIcon);
+
+      // Clear search button
+      if (state.searchQuery) {
+        const clearBtn = document.createElement('button');
+        clearBtn.type = "button";
+        clearBtn.className = "absolute right-3 w-8 h-8 flex items-center justify-center rounded-full text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 active:scale-95 transition-all";
+        clearBtn.innerHTML = `<i data-lucide="x" class="w-4 h-4"></i>`;
+        clearBtn.style.minWidth = "32px";
+        clearBtn.style.minHeight = "32px";
+        clearBtn.addEventListener('click', () => {
+          state.searchQuery = '';
+          render();
+        });
+        searchRow.appendChild(clearBtn);
+      }
+
+      header.appendChild(searchRow);
+      container.appendChild(header);
+
+      // 2. MAIN SCROLLABLE WRAPPER
+      const main = document.createElement('main');
+      main.className = "flex-1 overflow-y-auto px-4 py-4 space-y-5 flex flex-col";
+
+      // SNABBÅTGÄRDER (Global Action Buttons)
+      const actionGrid = document.createElement('div');
+      actionGrid.className = "grid grid-cols-3 gap-2";
+      
+      const buttonsConfig = [
+        { label: "Ny övning", icon: "plus-circle", modal: "create-exercise", color: "from-emerald-500 to-teal-600 shadow-emerald-950/40" },
+        { label: "Kategorier", icon: "folder-edit", modal: "manage-categories", color: "from-zinc-800 to-zinc-900 border border-zinc-700/40" },
+        { label: "Backup", icon: "database", modal: "settings", color: "from-zinc-800 to-zinc-900 border border-zinc-700/40" }
+      ];
+
+      buttonsConfig.forEach(btn => {
+        const btnElem = document.createElement('button');
+        btnElem.className = `flex flex-col items-center justify-center p-3 rounded-xl bg-gradient-to-b ${btn.color} hover:brightness-110 active:scale-[0.97] transition-all min-h-[58px] cursor-pointer`;
+        btnElem.innerHTML = `
+          <i data-lucide="${btn.icon}" class="w-5 h-5 mb-1 ${btn.modal === 'create-exercise' ? 'text-zinc-950' : 'text-emerald-400'}"></i>
+          <span class="text-[11px] font-bold tracking-wide uppercase ${btn.modal === 'create-exercise' ? 'text-zinc-950' : 'text-zinc-300'}">${btn.label}</span>
+        `;
+        btnElem.addEventListener('click', () => {
+          state.activeModal = btn.modal;
+          render();
+        });
+        actionGrid.appendChild(btnElem);
+      });
+      main.appendChild(actionGrid);
+
+      // ACCORDION (Popdown Categories)
+      const accordionContainer = document.createElement('div');
+      accordionContainer.className = "space-y-3 flex-1 pb-16";
+
+      // Filter exercises by search
+      const filteredExercises = state.exercises.filter(ex => 
+        ex.namn.toLowerCase().includes(state.searchQuery.toLowerCase())
+      );
+
+      state.categories.forEach(catName => {
+        const catExercises = filteredExercises.filter(ex => ex.kategori === catName);
+        const isExpanded = !!state.expandedCategories[catName];
+
+        const catCard = document.createElement('div');
+        catCard.className = "bg-zinc-900/60 border border-zinc-850 rounded-xl overflow-hidden shadow-sm transition-all";
+
+        // Accordion Header (Click to toggle)
+        const catHeader = document.createElement('button');
+        catHeader.type = "button";
+        catHeader.className = "w-full flex items-center justify-between px-4 py-3.5 bg-zinc-900/80 active:bg-zinc-800/40 transition-colors select-none min-h-[48px]";
+        
+        // Left side: Category Name & Count indicator
+        const headerLeft = document.createElement('div');
+        headerLeft.className = "flex items-center gap-2.5";
+        
+        const folderIcon = document.createElement('i');
+        folderIcon.setAttribute('data-lucide', 'folder');
+        folderIcon.className = `w-4 h-4 ${catExercises.length > 0 ? 'text-emerald-500' : 'text-zinc-600'}`;
+        headerLeft.appendChild(folderIcon);
+
+        const labelText = document.createElement('span');
+        labelText.className = "font-bold text-sm text-zinc-200 tracking-wide";
+        labelText.textContent = catName;
+        headerLeft.appendChild(labelText);
+
+        const countBadge = document.createElement('span');
+        countBadge.className = "text-[10px] px-2 py-0.5 rounded-full font-bold " + (catExercises.length > 0 ? "bg-zinc-800 text-zinc-400" : "bg-zinc-950 text-zinc-600");
+        countBadge.textContent = `${catExercises.length} st`;
+        headerLeft.appendChild(countBadge);
+
+        catHeader.appendChild(headerLeft);
+
+        // Right side: Chevron
+        const chevron = document.createElement('i');
+        chevron.setAttribute('data-lucide', isExpanded ? 'chevron-up' : 'chevron-down');
+        chevron.className = "w-4 h-4 text-zinc-500";
+        catHeader.appendChild(chevron);
+
+        catHeader.addEventListener('click', () => {
+          state.expandedCategories[catName] = !isExpanded;
+          saveState();
+          render();
+        });
+        catCard.appendChild(catHeader);
+
+        // Accordion Exercises List
+        if (isExpanded) {
+          const exercisesWrapper = document.createElement('div');
+          exercisesWrapper.className = "border-t border-zinc-850/60 divide-y divide-zinc-850/40 bg-zinc-950/20";
+          
+          if (catExercises.length === 0) {
+            const emptyMsg = document.createElement('div');
+            emptyMsg.className = "px-4 py-4 text-center text-xs text-zinc-500 flex flex-col items-center gap-1.5";
+            emptyMsg.innerHTML = `
+              <span class="text-zinc-600 font-medium">Inga övningar här än</span>
+              <button class="text-xs font-bold text-emerald-400 hover:text-emerald-300 py-1 px-3 bg-zinc-900 border border-zinc-800 rounded-lg active:scale-95 transition-all mt-1 min-h-[36px]" type="button">
+                Skapa övning i ${catName}
+              </button>
+            `;
+            // Quick action to add to this category
+            emptyMsg.querySelector('button').addEventListener('click', (e) => {
+              e.stopPropagation();
+              state.activeModal = 'create-exercise';
+              render();
+              // Pre-select category in dropdown
+              const catSelect = document.getElementById('new-exercise-category');
+              if (catSelect) catSelect.value = catName;
+            });
+            exercisesWrapper.appendChild(emptyMsg);
+          } else {
+            catExercises.forEach(ex => {
+              const exRow = document.createElement('button');
+              exRow.type = "button";
+              exRow.className = "w-full text-left px-4 py-3.5 hover:bg-zinc-850/40 active:bg-zinc-850/80 transition-colors flex items-center justify-between min-h-[48px]";
+              
+              // Exercise Name
+              const exName = document.createElement('span');
+              exName.className = "font-medium text-sm text-zinc-300 leading-tight";
+              exName.textContent = ex.namn;
+              exRow.appendChild(exName);
+
+              // Recent log value preview
+              const rightGroup = document.createElement('div');
+              rightGroup.className = "flex items-center gap-2";
+
+              const exLogs = state.logs.filter(l => l.ovningId === ex.id);
+              if (exLogs.length > 0) {
+                const lastLog = exLogs[0];
+                const previewBadge = document.createElement('span');
+                previewBadge.className = "text-xs font-semibold px-2 py-0.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/10 rounded-md";
+                previewBadge.textContent = `${lastLog.vikt} kg × ${lastLog.reps}`;
+                rightGroup.appendChild(previewBadge);
+              }
+
+              const arrowIcon = document.createElement('i');
+              arrowIcon.setAttribute('data-lucide', 'chevron-right');
+              arrowIcon.className = "w-4 h-4 text-zinc-650";
+              rightGroup.appendChild(arrowIcon);
+
+              exRow.appendChild(rightGroup);
+
+              exRow.addEventListener('click', () => {
+                state.selectedExerciseId = ex.id;
+                state.currentView = 'exercise-details';
+                render();
+              });
+
+              exercisesWrapper.appendChild(exRow);
+            });
+          }
+          catCard.appendChild(exercisesWrapper);
+        }
+
+        accordionContainer.appendChild(catCard);
+      });
+
+      main.appendChild(accordionContainer);
+      container.appendChild(main);
+
+      // 3. RENDER MODALS
+      if (state.activeModal) {
+        renderModal(state.activeModal, container);
+      }
+
+      // 4. RENDER EXERCISE DETAILS (As elegant sliding overlay)
+      if (state.currentView === 'exercise-details' && state.selectedExerciseId) {
+        renderExerciseDetails(state.selectedExerciseId, container);
+      }
+
+      // Initialize icons
+      lucide.createIcons();
+    }
+
+    // --- Modal Render Logic ---
+    function renderModal(modalType, parentContainer) {
+      const backdrop = document.createElement('div');
+      backdrop.className = "fixed inset-0 z-50 bg-zinc-950/80 backdrop-blur-sm flex items-center justify-center p-4";
+      
+      const modalBox = document.createElement('div');
+      modalBox.className = "w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-2xl p-5 shadow-2xl flex flex-col gap-4 animate-in fade-in zoom-in-95 duration-150";
+
+      // Header with close button
+      const modalHeader = document.createElement('div');
+      modalHeader.className = "flex items-center justify-between";
+      
+      const modalTitle = document.createElement('h3');
+      modalTitle.className = "text-base font-bold text-zinc-100 tracking-wide";
+      modalHeader.appendChild(modalTitle);
+
+      const closeBtn = document.createElement('button');
+      closeBtn.className = "w-8 h-8 flex items-center justify-center rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 active:scale-95 transition-all";
+      closeBtn.innerHTML = `<i data-lucide="x" class="w-4 h-4"></i>`;
+      closeBtn.addEventListener('click', () => {
+        state.activeModal = null;
+        render();
+      });
+      modalHeader.appendChild(closeBtn);
+      modalBox.appendChild(modalHeader);
+
+      if (modalType === 'create-exercise') {
+        modalTitle.textContent = "Skapa ny övning";
+
+        const form = document.createElement('form');
+        form.className = "space-y-4";
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const nameInput = document.getElementById('new-exercise-name');
+          const catSelect = document.getElementById('new-exercise-category');
+          if (nameInput && catSelect) {
+            addExercise(nameInput.value, catSelect.value);
+            state.activeModal = null;
+            render();
+          }
+        });
+
+        // Name input
+        const nameGroup = document.createElement('div');
+        nameGroup.className = "space-y-1.5";
+        nameGroup.innerHTML = `
+          <label for="new-exercise-name" class="block text-xs font-bold text-zinc-400 uppercase tracking-wider">Namn på övning</label>
+          <input type="text" id="new-exercise-name" required placeholder="t.ex. Knäböj, Militärpress..." class="w-full bg-zinc-950 border border-zinc-800 text-zinc-200 px-4 py-3 rounded-xl text-sm focus-ring placeholder:text-zinc-600 min-h-[48px]" autocomplete="off">
+        `;
+        form.appendChild(nameGroup);
+
+        // Category dropdown
+        const catGroup = document.createElement('div');
+        catGroup.className = "space-y-1.5";
+        
+        const label = document.createElement('label');
+        label.setAttribute('for', 'new-exercise-category');
+        label.className = "block text-xs font-bold text-zinc-400 uppercase tracking-wider";
+        label.textContent = "Välj kategori";
+        catGroup.appendChild(label);
+
+        const select = document.createElement('select');
+        select.id = "new-exercise-category";
+        select.className = "w-full bg-zinc-950 border border-zinc-800 text-zinc-200 px-4 py-3 rounded-xl text-sm focus-ring min-h-[48px] cursor-pointer";
+        
+        state.categories.forEach(cat => {
+          const opt = document.createElement('option');
+          opt.value = cat;
+          opt.textContent = cat;
+          select.appendChild(opt);
+        });
+        catGroup.appendChild(select);
+        form.appendChild(catGroup);
+
+        // Submit Button
+        const submitBtn = document.createElement('button');
+        submitBtn.type = "submit";
+        submitBtn.className = "w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-zinc-950 font-bold py-3.5 px-4 rounded-xl text-sm shadow-lg shadow-emerald-950/20 active:scale-98 transition-all min-h-[48px] cursor-pointer mt-2";
+        submitBtn.textContent = "Skapa övning";
+        form.appendChild(submitBtn);
+
+        modalBox.appendChild(form);
+
+      } else if (modalType === 'manage-categories') {
+        modalTitle.textContent = "Hantera kategorier";
+
+        const content = document.createElement('div');
+        content.className = "space-y-4 flex flex-col max-h-[70vh] overflow-hidden";
+
+        // Category List Scroll View
+        const listWrapper = document.createElement('div');
+        listWrapper.className = "space-y-2.5 overflow-y-auto flex-1 pr-1 max-h-[250px]";
+
+        state.categories.forEach((cat, index) => {
+          const isEditing = state.editingCategoryIndex === index;
+          
+          const itemRow = document.createElement('div');
+          itemRow.className = "flex items-center gap-2 bg-zinc-950/40 p-2 rounded-xl border border-zinc-850/80 min-h-[48px]";
+
+          if (isEditing) {
+            // Edit text box
+            const editInput = document.createElement('input');
+            editInput.type = "text";
+            editInput.className = "flex-1 bg-zinc-950 border border-zinc-800 text-zinc-200 px-3 py-1.5 rounded-lg text-sm focus-ring";
+            editInput.value = state.editingCategoryValue;
+            itemRow.appendChild(editInput);
+
+            // Save button
+            const saveBtn = document.createElement('button');
+            saveBtn.className = "w-8 h-8 flex items-center justify-center bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 rounded-lg active:scale-95 transition-all";
+            saveBtn.innerHTML = `<i data-lucide="check" class="w-4 h-4"></i>`;
+            saveBtn.addEventListener('click', () => {
+              renameCategory(cat, editInput.value);
+              state.editingCategoryIndex = null;
+              render();
+            });
+            itemRow.appendChild(saveBtn);
+
+            // Cancel button
+            const cancelBtn = document.createElement('button');
+            cancelBtn.className = "w-8 h-8 flex items-center justify-center bg-zinc-800 text-zinc-400 hover:text-zinc-200 rounded-lg active:scale-95 transition-all";
+            cancelBtn.innerHTML = `<i data-lucide="x" class="w-4 h-4"></i>`;
+            cancelBtn.addEventListener('click', () => {
+              state.editingCategoryIndex = null;
+              render();
+            });
+            itemRow.appendChild(cancelBtn);
+
+          } else {
+            // Read-only name tag
+            const nameSpan = document.createElement('span');
+            nameSpan.className = "flex-1 text-sm font-semibold text-zinc-300 px-1 truncate";
+            nameSpan.textContent = cat;
+            itemRow.appendChild(nameSpan);
+
+            // Edit button
+            const editBtn = document.createElement('button');
+            editBtn.className = "w-8 h-8 flex items-center justify-center bg-zinc-850 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 rounded-lg active:scale-95 transition-all";
+            editBtn.innerHTML = `<i data-lucide="edit-3" class="w-3.5 h-3.5"></i>`;
+            editBtn.addEventListener('click', () => {
+              state.editingCategoryIndex = index;
+              state.editingCategoryValue = cat;
+              render();
+            });
+            itemRow.appendChild(editBtn);
+
+            // Delete button
+            const delBtn = document.createElement('button');
+            delBtn.className = "w-8 h-8 flex items-center justify-center bg-red-950/30 hover:bg-red-950/60 text-red-400 rounded-lg active:scale-95 transition-all";
+            delBtn.innerHTML = `<i data-lucide="trash-2" class="w-3.5 h-3.5"></i>`;
+            delBtn.addEventListener('click', () => {
+              deleteCategory(cat);
+            });
+            itemRow.appendChild(delBtn);
+          }
+
+          listWrapper.appendChild(itemRow);
+        });
+
+        content.appendChild(listWrapper);
+
+        // Add Category Input Form
+        const addForm = document.createElement('form');
+        addForm.className = "pt-3 border-t border-zinc-800/80 flex items-center gap-2";
+        addForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const addInput = document.getElementById('new-category-input');
+          if (addInput) {
+            addCategory(addInput.value);
+            addInput.value = '';
+          }
+        });
+
+        addForm.innerHTML = `
+          <input type="text" id="new-category-input" required placeholder="Ny kategori..." class="flex-1 bg-zinc-950 border border-zinc-800 text-zinc-200 px-4 py-3 rounded-xl text-sm focus-ring placeholder:text-zinc-650 min-h-[48px]" autocomplete="off">
+          <button type="submit" class="bg-emerald-500 text-zinc-950 font-bold px-4 py-3 rounded-xl text-sm active:scale-95 hover:bg-emerald-400 transition-all min-h-[48px] flex items-center justify-center cursor-pointer">
+            Lägg till
+          </button>
+        `;
+        content.appendChild(addForm);
+        modalBox.appendChild(content);
+
+      } else if (modalType === 'settings') {
+        modalTitle.textContent = "Säkerhetskopiering & Inställningar";
+
+        const content = document.createElement('div');
+        content.className = "space-y-5 py-2";
+
+        // Export card
+        const exportCard = document.createElement('div');
+        exportCard.className = "bg-zinc-950/40 p-4 rounded-xl border border-zinc-800 space-y-2 flex flex-col";
+        exportCard.innerHTML = `
+          <h4 class="text-sm font-bold text-zinc-300">Exportera data</h4>
+          <p class="text-xs text-zinc-500">Ladda ner en JSON-fil som innehåller dina kategorier, övningar och loggade träningsset.</p>
+          <button id="btn-export" class="w-full mt-2 bg-zinc-850 hover:bg-zinc-800 text-zinc-200 border border-zinc-700/60 font-bold py-3 px-4 rounded-xl text-xs active:scale-98 transition-all min-h-[48px] flex items-center justify-center gap-2 cursor-pointer">
+            <i data-lucide="download" class="w-4 h-4"></i> Exportera (.json)
+          </button>
+        `;
+        exportCard.querySelector('#btn-export').addEventListener('click', exportData);
+        content.appendChild(exportCard);
+
+        // Import card
+        const importCard = document.createElement('div');
+        importCard.className = "bg-zinc-950/40 p-4 rounded-xl border border-zinc-800 space-y-2 flex flex-col";
+        importCard.innerHTML = `
+          <h4 class="text-sm font-bold text-zinc-300">Importera data</h4>
+          <p class="text-xs text-zinc-500">Läs in en JSON-säkerhetskopia för att återställa eller ersätta nuvarande träningsdata.</p>
+          
+          <label for="import-file-input" class="w-full mt-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 font-bold py-3 px-4 rounded-xl text-xs active:scale-98 transition-all min-h-[48px] flex items-center justify-center gap-2 cursor-pointer text-center">
+            <i data-lucide="upload" class="w-4 h-4"></i> Välj backup-fil
+          </label>
+          <input type="file" id="import-file-input" accept=".json" class="hidden">
+        `;
+        importCard.querySelector('#import-file-input').addEventListener('change', importData);
+        content.appendChild(importCard);
+
+        modalBox.appendChild(content);
+      }
+
+      backdrop.appendChild(modalBox);
+      parentContainer.appendChild(backdrop);
+    }
+
+    // --- Exercise Details & Logging Screen ---
+    function renderExerciseDetails(exerciseId, parentContainer) {
+      const exercise = state.exercises.find(ex => ex.id === exerciseId);
+      if (!exercise) return;
+
+      const overlay = document.createElement('div');
+      overlay.className = "fixed inset-0 z-50 bg-zinc-950 flex flex-col overflow-y-auto w-full max-w-md mx-auto border-x border-zinc-800/80 animate-in slide-in-from-right duration-200";
+
+      // 1. Navigation / Header Row
+      const backHeader = document.createElement('header');
+      backHeader.className = "sticky top-0 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-850 p-4 flex items-center justify-between";
+      
+      const backBtn = document.createElement('button');
+      backBtn.className = "flex items-center gap-1.5 text-zinc-400 hover:text-zinc-100 py-1.5 px-3 bg-zinc-900 border border-zinc-800/80 rounded-xl active:scale-95 transition-all min-h-[44px]";
+      backBtn.innerHTML = `<i data-lucide="chevron-left" class="w-4 h-4"></i> <span class="text-sm font-semibold">Tillbaka</span>`;
+      backBtn.addEventListener('click', () => {
+        state.currentView = 'home';
+        state.selectedExerciseId = null;
+        render();
+      });
+      backHeader.appendChild(backBtn);
+
+      const titleWrapper = document.createElement('div');
+      titleWrapper.className = "text-right flex flex-col items-end max-w-[60%]";
+      
+      const labelName = document.createElement('h2');
+      labelName.className = "text-base font-extrabold text-zinc-200 truncate w-full";
+      labelName.textContent = exercise.namn;
+      titleWrapper.appendChild(labelName);
+
+      const catBadge = document.createElement('span');
+      catBadge.className = "text-[10px] uppercase font-extrabold px-2 py-0.5 mt-0.5 bg-zinc-850 text-zinc-400 rounded-md border border-zinc-800";
+      catBadge.textContent = exercise.kategori;
+      titleWrapper.appendChild(catBadge);
+
+      backHeader.appendChild(titleWrapper);
+      overlay.appendChild(backHeader);
+
+      // Body Wrapper
+      const body = document.createElement('div');
+      body.className = "p-4 space-y-6 flex-1 flex flex-col";
+
+      // Smart Form Pre-fill Query
+      const exerciseLogs = state.logs.filter(l => l.ovningId === exerciseId);
+      const lastLog = exerciseLogs.length > 0 ? exerciseLogs[0] : null;
+
+      // Smart Input Form
+      const formBox = document.createElement('div');
+      formBox.className = "bg-zinc-900/60 p-4 border border-zinc-850 rounded-2xl space-y-4";
+      
+      const formTitle = document.createElement('h3');
+      formTitle.className = "text-xs font-extrabold text-zinc-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5";
+      formTitle.innerHTML = `<i data-lucide="edit-2" class="w-3.5 h-3.5 text-emerald-400"></i> Logga nytt träningsset`;
+      formBox.appendChild(formTitle);
+
+      const fieldsRow = document.createElement('div');
+      fieldsRow.className = "grid grid-cols-2 gap-3";
+
+      // Weight Field
+      const weightField = document.createElement('div');
+      weightField.className = "space-y-1";
+      weightField.innerHTML = `
+        <label for="log-weight" class="block text-[10px] font-bold text-zinc-500 uppercase tracking-wider">Vikt (kg)</label>
+        <div class="relative flex items-center">
+          <input type="number" step="any" id="log-weight" placeholder="${lastLog ? lastLog.vikt : '0'}" value="${lastLog ? lastLog.vikt : ''}" class="w-full bg-zinc-950 border border-zinc-800 text-zinc-200 pl-4 pr-12 py-3 rounded-xl font-bold focus-ring text-base placeholder:text-zinc-650 min-h-[48px]" inputmode="decimal">
+          <span class="absolute right-4 text-xs font-bold text-zinc-600 pointer-events-none">kg</span>
+        </div>
+      `;
+      fieldsRow.appendChild(weightField);
+
+      // Reps Field
+      const repsField = document.createElement('div');
+      repsField.className = "space-y-1";
+      repsField.innerHTML = `
+        <label for="log-reps" class="block text-[10px] font-bold text-zinc-500 uppercase tracking-wider">Repetitioner</label>
+        <div class="relative flex items-center">
+          <input type="number" step="1" id="log-reps" placeholder="${lastLog ? lastLog.reps : '0'}" value="${lastLog ? lastLog.reps : ''}" class="w-full bg-zinc-950 border border-zinc-800 text-zinc-200 pl-4 pr-12 py-3 rounded-xl font-bold focus-ring text-base placeholder:text-zinc-650 min-h-[48px]" inputmode="numeric">
+          <span class="absolute right-4 text-xs font-bold text-zinc-600 pointer-events-none">reps</span>
+        </div>
+      `;
+      fieldsRow.appendChild(repsField);
+
+      formBox.appendChild(fieldsRow);
+
+      // Large Save Button
+      const logButton = document.createElement('button');
+      logButton.type = "button";
+      logButton.className = "w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-zinc-950 font-black py-4 px-5 rounded-xl text-sm shadow-xl shadow-emerald-950/20 active:scale-[0.98] transition-all min-h-[48px] flex items-center justify-center gap-2 cursor-pointer mt-2";
+      logButton.innerHTML = `<i data-lucide="plus" class="w-4 h-4 stroke-[3px]"></i> Logga set`;
+      logButton.addEventListener('click', () => {
+        const weightInput = document.getElementById('log-weight');
+        const repsInput = document.getElementById('log-reps');
+        if (weightInput && repsInput) {
+          logSet(exerciseId, weightInput.value, repsInput.value);
+        }
+      });
+      formBox.appendChild(logButton);
+
+      body.appendChild(formBox);
+
+      // Historiklista Row
+      const historyWrapper = document.createElement('div');
+      historyWrapper.className = "flex-1 flex flex-col space-y-3 pb-8";
+      
+      const historyTitle = document.createElement('h3');
+      historyTitle.className = "text-xs font-extrabold text-zinc-400 uppercase tracking-widest flex items-center gap-1.5 border-b border-zinc-850 pb-2";
+      historyTitle.innerHTML = `<i data-lucide="clock" class="w-3.5 h-3.5 text-zinc-500"></i> Historik (${exerciseLogs.length} set)`;
+      historyWrapper.appendChild(historyTitle);
+
+      if (exerciseLogs.length === 0) {
+        const emptyHistory = document.createElement('div');
+        emptyHistory.className = "flex-1 flex flex-col items-center justify-center py-10 px-4 text-center text-zinc-500 space-y-2 border border-dashed border-zinc-800 rounded-2xl";
+        emptyHistory.innerHTML = `
+          <i data-lucide="history" class="w-8 h-8 text-zinc-700"></i>
+          <p class="text-sm font-semibold">Ingen historik ännu</p>
+          <p class="text-xs text-zinc-650 max-w-[200px]">Dina loggade träningsset för den här övningen visas här i kronologisk ordning.</p>
+        `;
+        historyWrapper.appendChild(emptyHistory);
+      } else {
+        const historyList = document.createElement('div');
+        historyList.className = "space-y-2.5 overflow-y-auto max-h-[350px] pr-0.5";
+
+        exerciseLogs.forEach(log => {
+          const logCard = document.createElement('div');
+          logCard.className = "flex items-center justify-between p-3.5 bg-zinc-900/40 border border-zinc-850/80 rounded-xl min-h-[48px] hover:border-zinc-800 transition-colors";
+
+          // Left side data info
+          const dataBox = document.createElement('div');
+          dataBox.className = "flex items-center gap-3";
+          
+          const dumbbellIcon = document.createElement('div');
+          dumbbellIcon.className = "w-9 h-9 flex items-center justify-center bg-zinc-850 border border-zinc-800 text-emerald-400 rounded-lg";
+          dumbbellIcon.innerHTML = `<i data-lucide="award" class="w-4 h-4"></i>`;
+          dataBox.appendChild(dumbbellIcon);
+
+          const statText = document.createElement('div');
+          statText.innerHTML = `
+            <div class="text-sm font-extrabold text-zinc-200">
+              ${log.vikt} kg <span class="text-zinc-500 font-medium">×</span> ${log.reps} reps
+            </div>
+            <div class="text-[10px] font-semibold text-zinc-500 mt-0.5">
+              ${formatSwedishDate(log.timestamp)}
+            </div>
+          `;
+          dataBox.appendChild(statText);
+          logCard.appendChild(dataBox);
+
+          // Right side actions
+          const deleteBtn = document.createElement('button');
+          deleteBtn.className = "w-10 h-10 flex items-center justify-center bg-red-950/20 hover:bg-red-950/50 text-red-400 border border-red-950/10 rounded-xl active:scale-90 transition-all cursor-pointer";
+          deleteBtn.innerHTML = `<i data-lucide="trash" class="w-4 h-4"></i>`;
+          deleteBtn.title = "Ta bort logg";
+          deleteBtn.addEventListener('click', () => {
+            deleteLog(log.id);
+          });
+          logCard.appendChild(deleteBtn);
+
+          historyList.appendChild(logCard);
+        });
+
+        historyWrapper.appendChild(historyList);
+      }
+
+      body.appendChild(historyWrapper);
+      overlay.appendChild(body);
+      
+      parentContainer.appendChild(overlay);
+    }
+
+    // --- Bootstrapping App ---
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      render();
+    });
+  </script>
+</body>
+</html>
