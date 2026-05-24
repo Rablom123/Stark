@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>STARK – Minimalistisk Progressive Overload</title>
   
+  <!-- PWA Manifest & Mobile Tags -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#10b981">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="STARK">
+  <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/883/883360.png">
+
   <!-- Inter Font from Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -981,8 +989,18 @@
     // --- Bootstrapping App ---
     window.addEventListener('DOMContentLoaded', () => {
       loadState();
+      seedDataIfEmpty();
       render();
     });
+
+    // --- Service Worker Registration ---
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js')
+          .then(reg => console.log('Service Worker registrerad!', reg))
+          .catch(err => console.error('Service Worker misslyckades:', err));
+      });
+    }
   </script>
 </body>
 </html>
